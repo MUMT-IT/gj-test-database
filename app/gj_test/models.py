@@ -1,5 +1,6 @@
 import sqlalchemy
-from flask_login import UserMixin
+from flask import has_request_context, request
+from flask_login import UserMixin, current_user
 from sqlalchemy import func
 from pgvector.sqlalchemy import Vector
 from sqlalchemy_continuum import make_versioned
@@ -7,7 +8,24 @@ from sqlalchemy_continuum.plugins import FlaskPlugin
 from werkzeug.security import generate_password_hash, check_password_hash
 from app import db
 
-make_versioned(plugins=[FlaskPlugin()], user_cls=None)
+
+def versioning_user_id():
+    if has_request_context() and current_user.is_authenticated:
+        return current_user.id
+
+
+def versioning_remote_addr():
+    if has_request_context():
+        return request.remote_addr
+
+
+make_versioned(
+    plugins=[FlaskPlugin(
+        current_user_id_factory=versioning_user_id,
+        remote_addr_factory=versioning_remote_addr,
+    )],
+    user_cls=None,
+)
 
 test_specimen_assoc = db.Table('db_test_specimen_assoc_assoc',
                                db.Column('test_id', db.ForeignKey('gj_tests.id'), primary_key=True),
@@ -288,6 +306,9 @@ class LabIncidentCategory(db.Model):
 
 class LabIncidentReport(db.Model):
     __tablename__ = 'lab_incident_reports'
+    __versioned__ = {
+        'exclude': ['embedding', 'embedding_model', 'embedded_at'],
+    }
     __table_args__ = (
         db.Index(
             'ix_lab_incident_reports_embedding_hnsw',

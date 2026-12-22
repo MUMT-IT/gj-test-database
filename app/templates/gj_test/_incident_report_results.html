@@ -1,0 +1,33 @@
+<h2 class="title is-4">{{ 'Search results' if search_text else 'Recent reports' }}</h2>
+{% if recent_reports %}
+<div class="table-container">
+    <table class="table is-fullwidth is-striped">
+        <thead>
+            <tr>
+                <th>Reported</th>
+                <th>Incident date</th>
+                <th>Title</th>
+                <th>Created by</th>
+                <th>Category</th>
+                <th>Severity</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for report in recent_reports %}
+            <tr>
+                <td>{{ report.reported_at|localdatetime }}</td>
+                <td>{{ report.incident_at|localdatetime }}</td>
+                <td><a href="{{ url_for('gj_test.view_incident_report', report_id=report.id) }}">{{ report.title }}</a></td>
+                <td>{{ report.reporter.username if report.reporter else 'Unknown' }}</td>
+                <td>{{ report.category.name }}</td>
+                <td>{{ report.severity }}</td>
+                <td>{{ report.status }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p>{{ 'No matching reports found.' if search_text else 'No incident reports have been submitted yet.' }}</p>
+{% endif %}

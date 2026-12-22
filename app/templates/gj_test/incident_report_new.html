@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block head %}
 {{ super() }}
-<title>New Incident Report</title>
+<title>{{ 'Edit Incident Report' if report else 'New Incident Report' }}</title>
 {% endblock %}
 {% block page_content %}
 {% include "gj_test/nav.html" %}
 {% include "messages.html" %}
 <section class="section">
     <div class="container">
-        <h1 class="title">New Incident Report</h1>
+        <h1 class="title">{{ 'Edit Incident Report' if report else 'New Incident Report' }}</h1>
         <form method="post">
             {{ form.hidden_tag() }}
             {% for field in [form.title, form.incident_at, form.location, form.category, form.description,
@@ -28,7 +28,7 @@
             </div>
             {% endfor %}
             <div class="field is-grouped mt-5">
-                <div class="control">{{ form.submit(class_='button is-danger') }}</div>
+                <div class="control">{{ form.submit(class_='button is-danger', value='Save changes' if report else 'Submit') }}</div>
                 <div class="control">
                     <a class="button is-light" href="{{ url_for('gj_test.incident_report_index') }}">Cancel</a>
                 </div>

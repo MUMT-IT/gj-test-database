@@ -6,7 +6,7 @@
 {% block page_content %}
 {% include "gj_test/nav.html" %}
 {% include "messages.html" %}
-<section class="hero is-white is-fullheight">
+<section class="hero is-white">
     <div class="hero-body">
         <div class="container has-text-centered">
             <h1 class="title is-2">Incident Report System</h1>
@@ -17,53 +17,28 @@
                     Add a new report
                 </a>
             </div>
-            <form method="get" action="{{ url_for('gj_test.incident_report_index') }}" class="mt-5">
+            <form method="get" action="{{ url_for('gj_test.incident_report_index') }}" class="mt-5"
+                  hx-get="{{ url_for('gj_test.incident_report_index') }}"
+                  hx-target="#incident-report-results" hx-swap="innerHTML"
+                  hx-indicator="#incident-report-search">
                 <div class="field has-addons has-addons-centered">
                     <div class="control is-expanded" style="max-width: 38rem;">
                         <input class="input is-medium" type="search" name="q" value="{{ search_text or '' }}"
                                placeholder="Describe an incident to find similar reports" aria-label="Semantic search">
                     </div>
                     <div class="control">
-                        <button class="button is-link is-medium" type="submit">Search</button>
+                        <button id="incident-report-search" class="button is-link is-medium" type="submit">
+                            Search
+                        </button>
                     </div>
                 </div>
             </form>
         </div>
     </div>
 </section>
-<section class="section">
-    <div class="container">
-        <h2 class="title is-4">{{ 'Search results' if search_text else 'Recent reports' }}</h2>
-        {% if recent_reports %}
-        <div class="table-container">
-            <table class="table is-fullwidth is-striped">
-                <thead>
-                    <tr>
-                        <th>Reported</th>
-                        <th>Incident date</th>
-                        <th>Title</th>
-                        <th>Category</th>
-                        <th>Severity</th>
-                        <th>Status</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for report in recent_reports %}
-                    <tr>
-                        <td>{{ report.reported_at|localdatetime }}</td>
-                        <td>{{ report.incident_at|localdatetime }}</td>
-                        <td>{{ report.title }}</td>
-                        <td>{{ report.category.name }}</td>
-                        <td>{{ report.severity }}</td>
-                        <td>{{ report.status }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p>{{ 'No matching reports found.' if search_text else 'No incident reports have been submitted yet.' }}</p>
-        {% endif %}
+<section class="section pt-3">
+    <div class="container" id="incident-report-results">
+        {% include "gj_test/_incident_report_results.html" %}
     </div>
 </section>
 {% endblock %}

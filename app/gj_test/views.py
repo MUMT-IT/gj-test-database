@@ -1,7 +1,7 @@
 import os
 import logging
 from datetime import datetime, timezone
-from flask import flash, redirect, url_for, render_template, request, jsonify, send_from_directory, session, \
+from flask import abort, flash, redirect, url_for, render_template, request, jsonify, send_from_directory, session, \
     make_response
 from flask_login import login_required, login_user, logout_user, current_user
 from flask_mail import Message
@@ -69,11 +69,59 @@ def incident_report_index():
         recent_reports = LabIncidentReport.query.order_by(
             LabIncidentReport.reported_at.desc(), LabIncidentReport.id.desc()
         ).limit(5).all()
-    return render_template(
-        'gj_test/incident_report_index.html',
-        recent_reports=recent_reports,
-        search_text=search_text,
+    template = 'gj_test/_incident_report_results.html' if request.headers.get('HX-Request') else \
+        'gj_test/incident_report_index.html'
+    return render_template(template, recent_reports=recent_reports, search_text=search_text)
+
+
+@gj_test.route('/incident-report/<int:report_id>')
+@active_user
+@login_required
+def view_incident_report(report_id):
+    report = LabIncidentReport.query.get_or_404(report_id)
+    versions = sorted(report.versions, key=lambda version: version.transaction_id, reverse=True)
+    return render_template('gj_test/incident_report_detail.html', report=report, versions=versions)
+
+
+@gj_test.route('/incident-report/<int:report_id>/versions/<int:transaction_id>')
+@active_user
+@login_required
+def view_incident_report_version(report_id, transaction_id):
+    report = LabIncidentReport.query.get_or_404(report_id)
+    version = next(
+        (item for item in report.versions if item.transaction_id == transaction_id),
+        None,
     )
+    if version is None:
+        abort(404)
+    return render_template(
+        'gj_test/incident_report_version_detail.html', report=version, parent_report_id=report.id
+    )
+
+
+@gj_test.route('/incident-report/<int:report_id>/edit', methods=['GET', 'POST'])
+@active_user
+@login_required
+def edit_incident_report(report_id):
+    report = LabIncidentReport.query.get_or_404(report_id)
+    form = IncidentReportForm(obj=report)
+    categories = LabIncidentCategory.query.order_by(LabIncidentCategory.name).all()
+    form.category.choices = [(category.id, category.name) for category in categories]
+    if request.method == 'GET':
+        form.category.data = report.category_id
+    if form.validate_on_submit():
+        report.title = form.title.data
+        report.incident_at = form.incident_at.data
+        report.location = form.location.data
+        report.category_id = form.category.data
+        report.description = form.description.data
+        report.severity = form.severity.data
+        report.actual_impact = form.actual_impact.data
+        report.immediate_actions = form.immediate_actions.data
+        db.session.commit()
+        flash('Incident report updated.', 'success')
+        return redirect(url_for('gj_test.view_incident_report', report_id=report.id))
+    return render_template('gj_test/incident_report_new.html', form=form, report=report)
 
 
 @gj_test.route('/incident-report/new', methods=['GET', 'POST'])

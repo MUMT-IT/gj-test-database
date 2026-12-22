@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block head %}
+{{ super() }}
+<title>{{ report.title }} - Incident Report</title>
+{% endblock %}
+{% block page_content %}
+{% include "gj_test/nav.html" %}
+<section class="section">
+    <div class="container">
+        <p class="mb-4"><a href="{{ url_for('gj_test.incident_report_index') }}">&larr; Back to reports</a></p>
+        <h1 class="title">{{ report.title }}</h1>
+        <div class="buttons mb-4">
+            <a class="button is-link" href="{{ url_for('gj_test.edit_incident_report', report_id=report.id) }}">Edit report</a>
+        </div>
+        <div class="tags">
+            <span class="tag is-info">{{ report.status }}</span>
+            <span class="tag is-warning">{{ report.severity }}</span>
+            <span class="tag">{{ report.category.name }}</span>
+        </div>
+        <div class="content">
+            <p><strong>Created by:</strong> {{ report.reporter.username if report.reporter else 'Unknown' }}</p>
+            <p><strong>Reported:</strong> {{ report.reported_at|localdatetime }}</p>
+            <p><strong>Incident date:</strong> {{ report.incident_at|localdatetime }}</p>
+            <p><strong>Location:</strong> {{ report.location or 'Not provided' }}</p>
+            <h2 class="subtitle mt-5">What happened?</h2>
+            <p style="white-space: pre-line">{{ report.description }}</p>
+            {% if report.actual_impact %}
+            <h2 class="subtitle mt-5">Actual or potential impact</h2>
+            <p style="white-space: pre-line">{{ report.actual_impact }}</p>
+            {% endif %}
+            {% if report.immediate_actions %}
+            <h2 class="subtitle mt-5">Immediate actions taken</h2>
+            <p style="white-space: pre-line">{{ report.immediate_actions }}</p>
+            {% endif %}
+            {% if report.investigation_findings %}
+            <h2 class="subtitle mt-5">Investigation findings</h2>
+            <p style="white-space: pre-line">{{ report.investigation_findings }}</p>
+            {% endif %}
+            {% if report.root_cause %}
+            <h2 class="subtitle mt-5">Root cause</h2>
+            <p style="white-space: pre-line">{{ report.root_cause }}</p>
+            {% endif %}
+            {% if report.corrective_actions %}
+            <h2 class="subtitle mt-5">Corrective actions</h2>
+            <p style="white-space: pre-line">{{ report.corrective_actions }}</p>
+            {% endif %}
+            {% if report.action_owner or report.action_due_date or report.action_completed_at %}
+            <h2 class="subtitle mt-5">Action tracking</h2>
+            <p><strong>Owner:</strong> {{ report.action_owner or 'Not assigned' }}</p>
+            <p><strong>Due date:</strong> {{ report.action_due_date or 'Not set' }}</p>
+            <p><strong>Completed:</strong> {{ report.action_completed_at|localdatetime if report.action_completed_at else 'Not completed' }}</p>
+            {% endif %}
+            {% if report.reviewer or report.review_notes or report.closed_at %}
+            <h2 class="subtitle mt-5">Review</h2>
+            <p><strong>Reviewer:</strong> {{ report.reviewer.username if report.reviewer else 'Not assigned' }}</p>
+            {% if report.review_notes %}<p style="white-space: pre-line">{{ report.review_notes }}</p>{% endif %}
+            {% if report.closed_at %}<p><strong>Closed:</strong> {{ report.closed_at|localdatetime }}</p>{% endif %}
+            {% endif %}
+        </div>
+        <section class="mt-6">
+            <h2 class="title is-4">Version history</h2>
+            {% if versions %}
+            <div class="content">
+                <ul>
+                    {% for version in versions %}
+                    <li>
+                        <a href="{{ url_for('gj_test.view_incident_report_version', report_id=report.id, transaction_id=version.transaction_id) }}">
+                            Version {{ versions|length - loop.index0 }}
+                        </a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% else %}
+            <p>No version history is available.</p>
+            {% endif %}
+        </section>
+    </div>
+</section>
+{% endblock %}
