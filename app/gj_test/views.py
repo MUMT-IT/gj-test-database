@@ -5,7 +5,7 @@ from flask import flash, redirect, url_for, render_template, request, jsonify, s
 from flask_login import login_required, login_user, logout_user, current_user
 from flask_mail import Message
 from flask_wtf.csrf import generate_csrf
-from itsdangerous import TimedJSONWebSignatureSerializer
+from itsdangerous import URLSafeTimedSerializer
 from pandas import read_excel, DataFrame
 from werkzeug.utils import secure_filename
 
@@ -398,9 +398,9 @@ def register():
 def reset_password():
     token = request.args.get('token')
     email = request.args.get('email')
-    serializer = TimedJSONWebSignatureSerializer(app.config.get('SECRET_KEY'))
+    serializer = URLSafeTimedSerializer(app.config.get('SECRET_KEY'))
     try:
-        token_data = serializer.loads(token)
+        token_data = serializer.loads(token, max_age=72000)
     except Exception as e:
         return u'Bad JSON Web token. You need a valid token to reset the password.' \
                u'รหัสสำหรับทำการตั้งค่า password หมดอายุหรือไม่ถูกต้อง'
@@ -434,7 +434,7 @@ def forgot_password():
             if not user:
                 flash(u'User not found. ไม่พบบัญชีในฐานข้อมูล', 'warning')
                 return render_template('gj_test/forgot_password.html', form=form, errors=form.errors)
-            serializer = TimedJSONWebSignatureSerializer(app.config.get('SECRET_KEY'), expires_in=72000)
+            serializer = URLSafeTimedSerializer(app.config.get('SECRET_KEY'))
             token = serializer.dumps({'email': form.email.data})
             url = url_for('gj_test.reset_password', token=token, email=form.email.data, _external=True)
             message = u'Click the link below to reset the password.' \

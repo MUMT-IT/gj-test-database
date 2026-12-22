@@ -41,8 +41,8 @@ class LoginForm(ModelForm):
     def __init__(self, *args, **kwargs):
         super(LoginForm, self).__init__(*args, **kwargs)
 
-    def validate(self):
-        initial_validation = super(LoginForm, self).validate()
+    def validate(self, extra_validators=None):
+        initial_validation = super(LoginForm, self).validate(extra_validators=extra_validators)
         if not initial_validation:
             return False
         user = User.query.filter_by(username=self.username.data).first()
@@ -70,8 +70,8 @@ class RegisterForm(ModelForm):
     def __init__(self, *args, **kwargs):
         super(RegisterForm, self).__init__(*args, **kwargs)
 
-    def validate(self):
-        initial_validation = super(RegisterForm, self).validate()
+    def validate(self, extra_validators=None):
+        initial_validation = super(RegisterForm, self).validate(extra_validators=extra_validators)
         if not initial_validation:
             return False
         user = User.query.filter_by(username=self.username.data).first()
