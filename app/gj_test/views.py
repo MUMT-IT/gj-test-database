@@ -1,5 +1,6 @@
 import os
 import logging
+from datetime import datetime, timezone
 from flask import flash, redirect, url_for, render_template, request, jsonify, send_from_directory, session, \
     make_response
 from flask_login import login_required, login_user, logout_user, current_user
@@ -14,7 +15,8 @@ from app import app, mail
 from . import gj_test_bp as gj_test
 
 from .models import *
-from .forms import TestListForm, LoginForm, RegisterForm, ForgotPasswordForm, ResetPasswordForm
+from .forms import TestListForm, LoginForm, RegisterForm, ForgotPasswordForm, ResetPasswordForm, IncidentReportForm
+from .embeddings import embed_incident_report, embed_incident_search_query
 from functools import wraps
 
 ALLOWED_EXTENSIONS = ['xlsx', 'xls']
@@ -43,6 +45,67 @@ def active_user(f):
 @login_required
 def landing():
     return render_template('gj_test/landing.html')
+
+
+@gj_test.route('/incident-report')
+@active_user
+@login_required
+def incident_report_index():
+    search_text = request.args.get('q', '').strip()
+    if search_text:
+        try:
+            query_embedding, model_id = embed_incident_search_query(search_text)
+            recent_reports = LabIncidentReport.query.filter(
+                LabIncidentReport.embedding.isnot(None),
+                LabIncidentReport.embedding_model == model_id,
+            ).order_by(
+                LabIncidentReport.embedding.cosine_distance(query_embedding)
+            ).limit(5).all()
+        except Exception:
+            logger.exception('Incident report semantic search failed')
+            flash('Semantic search is temporarily unavailable. Please try again.', 'warning')
+            recent_reports = []
+    else:
+        recent_reports = LabIncidentReport.query.order_by(
+            LabIncidentReport.reported_at.desc(), LabIncidentReport.id.desc()
+        ).limit(5).all()
+    return render_template(
+        'gj_test/incident_report_index.html',
+        recent_reports=recent_reports,
+        search_text=search_text,
+    )
+
+
+@gj_test.route('/incident-report/new', methods=['GET', 'POST'])
+@login_required
+def create_incident_report():
+    form = IncidentReportForm()
+    categories = LabIncidentCategory.query.order_by(LabIncidentCategory.name).all()
+    form.category.choices = [(category.id, category.name) for category in categories]
+    if form.validate_on_submit():
+        report = LabIncidentReport(
+            title=form.title.data,
+            incident_at=form.incident_at.data,
+            location=form.location.data,
+            category_id=form.category.data,
+            description=form.description.data,
+            severity=form.severity.data,
+            actual_impact=form.actual_impact.data,
+            immediate_actions=form.immediate_actions.data,
+            reporter_id=current_user.id,
+        )
+        db.session.add(report)
+        db.session.commit()
+        try:
+            report.embedding, report.embedding_model = embed_incident_report(report)
+            report.embedded_at = datetime.now(timezone.utc)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception('Could not create incident report embedding for report %s', report.id)
+        flash('Incident report submitted.', 'success')
+        return redirect(url_for('gj_test.incident_report_index'))
+    return render_template('gj_test/incident_report_new.html', form=form)
 
 
 @gj_test.route('/index')

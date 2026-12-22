@@ -1,7 +1,8 @@
 # -*- coding:utf-8 -*-
 from flask_wtf import FlaskForm
 from wtforms import SelectMultipleField, widgets, StringField, PasswordField, BooleanField, SubmitField, FileField,\
-    TextAreaField
+    TextAreaField, SelectField
+from wtforms.fields.html5 import DateTimeLocalField
 from wtforms.validators import DataRequired, Length, Email, EqualTo
 from wtforms_alchemy import model_form_factory
 
@@ -29,6 +30,21 @@ class TestListForm(ModelForm):
     upload = FileField(u'อัพโหลดไฟล์')
     outsource_lab_test_url = TextAreaField('URL for Outsource Lab Test')
     request_form_url = TextAreaField('URL for Request Form')
+
+
+class IncidentReportForm(FlaskForm):
+    title = StringField('Report title', validators=[DataRequired(), Length(max=200)])
+    incident_at = DateTimeLocalField('Incident date and time', format='%Y-%m-%dT%H:%M',
+                                     validators=[DataRequired()])
+    location = StringField('Lab area / location', validators=[Length(max=200)])
+    category = SelectField('Category', coerce=int, validators=[DataRequired()])
+    description = TextAreaField('What happened?', validators=[DataRequired()])
+    severity = SelectField('Severity', choices=[
+        ('Low', 'Low'), ('Moderate', 'Moderate'), ('High', 'High'), ('Critical', 'Critical')
+    ], validators=[DataRequired()])
+    actual_impact = TextAreaField('Actual or potential impact')
+    immediate_actions = TextAreaField('Immediate actions taken')
+    submit = SubmitField('Submit report')
 
 
 class LoginForm(ModelForm):

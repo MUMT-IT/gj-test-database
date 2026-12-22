@@ -1,6 +1,7 @@
 import sqlalchemy
 from flask_login import UserMixin
 from sqlalchemy import func
+from pgvector.sqlalchemy import Vector
 from sqlalchemy_continuum import make_versioned
 from sqlalchemy_continuum.plugins import FlaskPlugin
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -259,6 +260,7 @@ class User(UserMixin, db.Model):
     def __str__(self):
         return self.username
 
+
     def __repr__(self):
         return '<User({username!r})>'.format(username=self.username)
 
@@ -272,6 +274,60 @@ class User(UserMixin, db.Model):
 
     def verify_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+
+class LabIncidentCategory(db.Model):
+    __tablename__ = 'lab_incident_categories'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    name = db.Column(db.String(100), unique=True, nullable=False)
+
+    def __str__(self):
+        return self.name
+
+
+class LabIncidentReport(db.Model):
+    __tablename__ = 'lab_incident_reports'
+    __table_args__ = (
+        db.Index(
+            'ix_lab_incident_reports_embedding_hnsw',
+            'embedding',
+            postgresql_using='hnsw',
+            postgresql_ops={'embedding': 'vector_cosine_ops'},
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    title = db.Column(db.String(200), nullable=False)
+    incident_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    reported_at = db.Column(db.DateTime(timezone=True), server_default=func.now(), nullable=False)
+    location = db.Column(db.String(200))
+    category_id = db.Column(db.Integer, db.ForeignKey('lab_incident_categories.id'), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    severity = db.Column(db.String(30), nullable=False, default='Low')
+    actual_impact = db.Column(db.Text)
+    immediate_actions = db.Column(db.Text)
+    investigation_findings = db.Column(db.Text)
+    root_cause = db.Column(db.Text)
+    corrective_actions = db.Column(db.Text)
+    action_owner = db.Column(db.String(200))
+    action_due_date = db.Column(db.Date)
+    action_completed_at = db.Column(db.DateTime(timezone=True))
+    status = db.Column(db.String(30), nullable=False, default='Reported')
+    reporter_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    reviewer_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    review_notes = db.Column(db.Text)
+    closed_at = db.Column(db.DateTime(timezone=True))
+    embedding = db.Column(Vector(1024))
+    embedding_model = db.Column(db.String(100))
+    embedded_at = db.Column(db.DateTime(timezone=True))
+
+    reporter = db.relationship('User', foreign_keys=[reporter_id])
+    reviewer = db.relationship('User', foreign_keys=[reviewer_id])
+    category = db.relationship('LabIncidentCategory')
+
+    def __str__(self):
+        return self.title
 
 
 sqlalchemy.orm.configure_mappers()
