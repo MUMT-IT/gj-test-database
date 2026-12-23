@@ -74,6 +74,9 @@ from app.gj_test import gj_test_bp
 
 app.register_blueprint(gj_test_bp)
 
+from app.inventory import inventory_bp
+app.register_blueprint(inventory_bp)
+
 from app.gj_test.models import *
 
 admin.add_views(ModelView(GJTest, db.session, category='Test'))

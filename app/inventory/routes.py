@@ -1,0 +1,149 @@
+"""Inventory demo routes and deterministic stock operations."""
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from flask import flash, redirect, render_template, request, url_for
+
+from app import db
+from . import inventory_bp
+from .models import InventoryItem, InventoryLocation, InventoryMovement, InventoryReceipt, InventoryStock
+
+
+def record_movement(item, location, delta, reason):
+    """Apply a stock change only when it preserves the nonnegative invariant."""
+    row = InventoryStock.query.filter_by(item_id=item.id, location_id=location.id).with_for_update().first()
+    if row is None:
+        row = InventoryStock(item=item, location=location, quantity=0)
+        db.session.add(row)
+        db.session.flush()
+    if row.quantity + delta < 0:
+        raise ValueError("จำนวนคงเหลือไม่เพียงพอสำหรับการปรับยอดนี้")
+    row.quantity += delta
+    db.session.add(InventoryMovement(item=item, location=location, delta=delta, reason=reason.strip()))
+
+
+@inventory_bp.route("/")
+def index():
+    if request.args.get("demo") == "1":
+        db.create_all()
+    items = InventoryItem.query.order_by(InventoryItem.name).all()
+    locations = InventoryLocation.query.order_by(InventoryLocation.name).all()
+    movements = InventoryMovement.query.order_by(InventoryMovement.created_at.desc()).limit(12).all()
+    receipts = InventoryReceipt.query.order_by(InventoryReceipt.recorded_at.desc()).limit(12).all()
+    return render_template("inventory/index.html", items=items, locations=locations,
+                           movements=movements, receipts=receipts)
+
+
+@inventory_bp.route("/seed", methods=["POST"])
+def seed():
+    if InventoryItem.query.first():
+        flash("มีข้อมูลคลังตัวอย่างอยู่แล้ว", "info")
+        return redirect(url_for("inventory.index"))
+    locations = [InventoryLocation(name="คลังหลัก", code="MAIN"), InventoryLocation(name="โต๊ะปฏิบัติการ", code="LAB")]
+    db.session.add_all(locations)
+    db.session.flush()
+    samples = [("REAG-001", "ชุดน้ำยาตรวจ CBC", "น้ำยา", "ชุด", 5, 24),
+               ("PPE-014", "ถุงมือไนไตรล์ (M)", "อุปกรณ์ป้องกัน", "กล่อง", 10, 38),
+               ("TUBE-003", "หลอดเก็บเลือด EDTA 2 มล.", "วัสดุสิ้นเปลือง", "แพ็ก", 8, 4),
+               ("CTRL-009", "สารควบคุมคุณภาพ ระดับ 1", "สารควบคุม", "ขวด", 3, 11)]
+    for i, (sku, name, category, unit, threshold, qty) in enumerate(samples):
+        item = InventoryItem(sku=sku, name=name, category=category, unit=unit, reorder_level=threshold,
+                             location=locations[i % len(locations)])
+        db.session.add(item)
+        db.session.flush()
+        record_movement(item, item.location, qty, "ยอดตั้งต้นสำหรับข้อมูลตัวอย่าง")
+    db.session.commit()
+    flash("โหลดรายการสินค้าและยอดคงเหลือตัวอย่างแล้ว", "success")
+    return redirect(url_for("inventory.index"))
+
+
+@inventory_bp.route("/items", methods=["POST"])
+def add_item():
+    sku, name = request.form.get("sku", "").strip(), request.form.get("name", "").strip()
+    location = db.session.get(InventoryLocation, request.form.get("location_id", type=int))
+    try:
+        threshold = Decimal(request.form.get("reorder_level", "0"))
+        maximum_value = request.form.get("max_quantity", "").strip()
+        maximum = Decimal(maximum_value) if maximum_value else None
+        if not sku or not name or not location or not threshold.is_finite() or threshold < 0:
+            raise ValueError("กรุณาระบุรหัสสินค้า ชื่อสินค้า สถานที่จัดเก็บ และจุดสั่งซื้อที่ไม่ติดลบ")
+        if maximum is not None and (not maximum.is_finite() or maximum < threshold):
+            raise ValueError("จำนวนสูงสุดต้องไม่น้อยกว่าจุดสั่งซื้อ")
+        if InventoryItem.query.filter_by(sku=sku).first():
+            raise ValueError("รหัสสินค้านี้มีอยู่แล้ว")
+        item = InventoryItem(sku=sku, name=name, category=request.form.get("category", "General").strip() or "General",
+                             unit=request.form.get("unit", "each").strip() or "each", reorder_level=threshold,
+                             max_quantity=maximum, supplier=request.form.get("supplier", "").strip() or None,
+                             responsible_person=request.form.get("responsible_person", "").strip() or None,
+                             notes=request.form.get("notes", "").strip() or None,
+                             is_active=request.form.get("is_active", "1") == "1", location=location)
+        db.session.add(item)
+        db.session.commit()
+        flash("เพิ่มสินค้าแล้ว", "success")
+    except (ValueError, InvalidOperation) as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("inventory.index"))
+
+
+@inventory_bp.route("/adjust", methods=["POST"])
+def adjust():
+    try:
+        item = db.session.get(InventoryItem, request.form.get("item_id", type=int))
+        location = db.session.get(InventoryLocation, request.form.get("location_id", type=int))
+        delta = Decimal(request.form.get("delta", "0"))
+        reason = request.form.get("reason", "").strip()
+        if not item or not location or not delta.is_finite() or delta == 0 or not reason:
+            raise ValueError("กรุณาเลือกสินค้าและสถานที่ ระบุจำนวนที่ไม่เป็นศูนย์ และระบุเหตุผล")
+        if not item.is_active:
+            raise ValueError("สินค้าเลิกใช้งานแล้ว ไม่สามารถปรับยอดได้")
+        record_movement(item, location, delta, reason)
+        db.session.commit()
+        flash("บันทึกการปรับยอดคงคลังแล้ว", "success")
+    except (ValueError, TypeError, InvalidOperation) as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("inventory.index"))
+
+
+@inventory_bp.route("/receive", methods=["POST"])
+def receive_lot():
+    item = db.session.get(InventoryItem, request.form.get("item_id", type=int))
+    location = db.session.get(InventoryLocation, request.form.get("location_id", type=int))
+    lot_number = request.form.get("lot_number", "").strip()
+    expiry_value = request.form.get("expiry_date", "").strip()
+    try:
+        quantity = Decimal(request.form.get("quantity", "0"))
+        expiry_date = date.fromisoformat(expiry_value)
+        if not item or not location:
+            raise ValueError("กรุณาเลือกสินค้าและสถานที่รับเข้าที่ถูกต้อง")
+        if not item.is_active:
+            raise ValueError("สินค้าเลิกใช้งานแล้ว ไม่สามารถรับล็อตได้")
+        if not lot_number:
+            raise ValueError("กรุณาระบุหมายเลขล็อต")
+        if not quantity.is_finite() or quantity <= 0:
+            raise ValueError("จำนวนต้องมากกว่าศูนย์")
+        db.session.add(InventoryReceipt(item=item, location=location, lot_number=lot_number,
+                                        expiry_date=expiry_date, quantity=quantity,
+                                        status="Pending inspection"))
+        db.session.commit()
+        flash("บันทึกรับล็อตแล้ว และกำลังรอตรวจสอบ", "success")
+    except (ValueError, TypeError, InvalidOperation):
+        db.session.rollback()
+        flash("กรุณาตรวจสอบสินค้า สถานที่ หมายเลขล็อต วันหมดอายุ และจำนวนที่ต้องมากกว่าศูนย์", "danger")
+    return redirect(url_for("inventory.index"))
+
+
+@inventory_bp.route("/locations", methods=["POST"])
+def add_location():
+    code = request.form.get("code", "").strip().upper()
+    name = request.form.get("name", "").strip()
+    if not code or not name:
+        flash("กรุณาระบุรหัสและชื่อตำแหน่งจัดเก็บ", "danger")
+    elif InventoryLocation.query.filter((InventoryLocation.code == code) | (InventoryLocation.name == name)).first():
+        flash("รหัสหรือชื่อตำแหน่งจัดเก็บนี้มีอยู่แล้ว", "danger")
+    else:
+        db.session.add(InventoryLocation(code=code, name=name))
+        db.session.commit()
+        flash("เพิ่มตำแหน่งจัดเก็บแล้ว", "success")
+    return redirect(url_for("inventory.index"))
