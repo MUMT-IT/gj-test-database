@@ -12,7 +12,7 @@ from .models import InventoryItem, InventoryLocation, InventoryMovement, Invento
 
 
 def record_movement(item, location, delta, reason, receipt=None):
-    """Apply a stock change only when it preserves the nonnegative invariant."""
+    """Update aggregate stock and keep tracked receipt lots in sync."""
     row = InventoryStock.query.filter_by(item_id=item.id, location_id=location.id).with_for_update().first()
     if row is None:
         row = InventoryStock(item=item, location=location, quantity=0)
@@ -21,12 +21,40 @@ def record_movement(item, location, delta, reason, receipt=None):
     if row.quantity + delta < 0:
         raise ValueError("จำนวนคงเหลือไม่เพียงพอสำหรับการปรับยอดนี้")
     row.quantity += delta
-    movement = InventoryMovement(item=item, location=location, delta=delta, reason=reason.strip())
-    if receipt is not None:
-        movement.receipt = receipt
-        movement.lot_number = receipt.lot_number
-        movement.expiry_date = receipt.expiry_date
-    db.session.add(movement)
+
+    def add_movement(movement_delta, source_receipt=None):
+        movement = InventoryMovement(item=item, location=location, delta=movement_delta, reason=reason.strip())
+        if source_receipt is not None:
+            movement.receipt = source_receipt
+            movement.lot_number = source_receipt.lot_number
+            movement.expiry_date = source_receipt.expiry_date
+        db.session.add(movement)
+
+    if delta < 0 and receipt is not None:
+        issue_quantity = -delta
+        receipt = InventoryReceipt.query.filter_by(id=receipt.id).with_for_update().first()
+        if receipt is None or receipt.status != "Accepted":
+            raise ValueError("ล็อตนี้ยังไม่ได้รับการอนุมัติ")
+        if receipt.available_quantity < issue_quantity:
+            raise ValueError("ล็อตนี้มีจำนวนคงเหลือไม่เพียงพอ")
+        receipt.available_quantity -= issue_quantity
+        add_movement(delta, receipt)
+    elif delta < 0:
+        remaining = -delta
+        lots = (InventoryReceipt.query.filter_by(item_id=item.id, location_id=location.id, status="Accepted")
+                .filter(InventoryReceipt.available_quantity > 0)
+                .order_by(InventoryReceipt.expiry_date, InventoryReceipt.id).with_for_update().all())
+        for lot in lots:
+            if remaining <= 0:
+                break
+            used = min(lot.available_quantity, remaining)
+            lot.available_quantity -= used
+            remaining -= used
+            add_movement(-used, lot)
+        if remaining > 0:
+            add_movement(-remaining)
+    else:
+        add_movement(delta, receipt)
 
 
 @inventory_bp.route("/")
@@ -37,8 +65,19 @@ def index():
     locations = InventoryLocation.query.order_by(InventoryLocation.name).all()
     movements = InventoryMovement.query.order_by(InventoryMovement.created_at.desc()).limit(12).all()
     receipts = InventoryReceipt.query.order_by(InventoryReceipt.recorded_at.desc()).limit(12).all()
+    issue_item_id = request.args.get("issue_item_id", type=int)
+    issue_location_id = request.args.get("issue_location_id", type=int)
+    eligible_lots = []
+    if issue_item_id and issue_location_id:
+        eligible_lots = (InventoryReceipt.query.filter_by(item_id=issue_item_id,
+                                                          location_id=issue_location_id,
+                                                          status="Accepted")
+                         .filter(InventoryReceipt.available_quantity > 0,
+                                 InventoryReceipt.expiry_date >= date.today())
+                         .order_by(InventoryReceipt.expiry_date, InventoryReceipt.id).all())
     return render_template("inventory/index.html", items=items, locations=locations,
-                           movements=movements, receipts=receipts)
+                           movements=movements, receipts=receipts, eligible_lots=eligible_lots,
+                           issue_item_id=issue_item_id, issue_location_id=issue_location_id)
 
 
 @inventory_bp.route("/seed", methods=["POST"])
@@ -177,6 +216,7 @@ def accept_receipt(receipt_id):
         )
         receipt.status = "Accepted"
         receipt.accepted_at = now
+        receipt.available_quantity = receipt.quantity
         if current_user.is_authenticated:
             receipt.reviewer = current_user
         db.session.commit()
@@ -185,3 +225,31 @@ def accept_receipt(receipt_id):
         db.session.rollback()
         flash("ล็อตนี้ได้รับการตรวจรับแล้ว ไม่มีการปรับยอดซ้ำ", "info")
     return redirect(url_for("inventory.index"))
+
+
+@inventory_bp.route("/issue", methods=["POST"])
+def issue_lot():
+    item = db.session.get(InventoryItem, request.form.get("item_id", type=int))
+    location = db.session.get(InventoryLocation, request.form.get("location_id", type=int))
+    receipt = db.session.get(InventoryReceipt, request.form.get("receipt_id", type=int))
+    try:
+        quantity = Decimal(request.form.get("quantity", "0"))
+        reason = request.form.get("reason", "").strip() or "เบิกจ่ายจากคลัง"
+        if not item or not location or not receipt:
+            raise ValueError("กรุณาเลือกสินค้า สถานที่ และล็อตที่ต้องการเบิก")
+        if not quantity.is_finite() or quantity <= 0:
+            raise ValueError("จำนวนเบิกต้องมากกว่าศูนย์")
+        if not item.is_active:
+            raise ValueError("สินค้าเลิกใช้งานแล้ว ไม่สามารถเบิกได้")
+        if receipt.item_id != item.id or receipt.location_id != location.id:
+            raise ValueError("ล็อตนี้ไม่ตรงกับสินค้าและสถานที่ที่เลือก")
+        if receipt.status != "Accepted" or receipt.expiry_date < date.today():
+            raise ValueError("ล็อตนี้ยังไม่อนุมัติหรือหมดอายุแล้ว")
+        record_movement(item, location, -quantity, reason, receipt=receipt)
+        db.session.commit()
+        flash("บันทึกการเบิกจากล็อตแล้ว", "success")
+    except (ValueError, TypeError, InvalidOperation) as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("inventory.index", issue_item_id=item.id if item else None,
+                            issue_location_id=location.id if location else None))

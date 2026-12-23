@@ -24,6 +24,13 @@ The latest inventory revision links accepted receipts to their stock movement,
 stores lot and expiry details on that movement, and records acceptance time and
 the authenticated reviewer when one is signed in.
 
+Lot issuing adds a remaining quantity to each receipt. Existing accepted
+receipts migrate with zero lot-tracked quantity because historical lot issues
+cannot be reconstructed; their current balance remains in aggregate stock as
+unknown-lot stock. New receipt approvals add to both aggregate and lot balances.
+Lot issues reduce both balances atomically. Unspecified negative stock
+adjustments reduce tracked lots in expiry order, then unknown-lot stock.
+
 ### Extending with Instructum
 
 Inventory behavior stays deterministic in `app/inventory.py`; the web routes

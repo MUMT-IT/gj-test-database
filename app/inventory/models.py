@@ -66,18 +66,24 @@ class InventoryMovement(db.Model):
     receipt = db.relationship("InventoryReceipt", back_populates="movement", uselist=False)
 
 
-db.Index("uq_inventory_movement_receipt_id", InventoryMovement.receipt_id, unique=True)
+db.Index(
+    "uq_inventory_movement_receipt_id", InventoryMovement.receipt_id, unique=True,
+    postgresql_where=InventoryMovement.delta > 0,
+    sqlite_where=InventoryMovement.delta > 0,
+)
 
 
 class InventoryReceipt(db.Model):
     """Incoming lot recorded for inspection; does not alter available stock."""
     __tablename__ = "inventory_receipts"
+    __table_args__ = (CheckConstraint("available_quantity >= 0", name="ck_inventory_receipts_available_nonnegative"),)
     id = db.Column(db.Integer, primary_key=True)
     item_id = db.Column(db.Integer, db.ForeignKey("inventory_items.id"), nullable=False)
     location_id = db.Column(db.Integer, db.ForeignKey("inventory_locations.id"), nullable=False)
     lot_number = db.Column(db.String(100), nullable=False)
     expiry_date = db.Column(db.Date, nullable=False)
     quantity = db.Column(Numeric(12, 3), nullable=False)
+    available_quantity = db.Column(Numeric(12, 3), nullable=False, default=0)
     recorded_at = db.Column(db.DateTime(timezone=True), nullable=False,
                             default=lambda: datetime.now(timezone.utc))
     status = db.Column(db.String(32), nullable=False, default="Pending inspection")
