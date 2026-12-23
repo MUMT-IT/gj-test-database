@@ -24,7 +24,7 @@ class InventoryItem(db.Model):
     supplier = db.Column(db.String(160))
     responsible_person = db.Column(db.String(120))
     notes = db.Column(db.Text)
-    reorder_level = db.Column(Numeric(12, 3), nullable=False, default=0)
+    reorder_level = db.Column(Numeric(12, 3), nullable=True, default=None)
     max_quantity = db.Column(Numeric(12, 3))
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     location_id = db.Column(db.Integer, db.ForeignKey("inventory_locations.id"), nullable=False)
@@ -93,3 +93,25 @@ class InventoryReceipt(db.Model):
     location = db.relationship(InventoryLocation)
     reviewer = db.relationship("User", foreign_keys=[reviewer_id])
     movement = db.relationship(InventoryMovement, back_populates="receipt", uselist=False)
+
+
+class InventoryReplenishmentDraft(db.Model):
+    """Internal proposal and immutable stock/order snapshot at review time."""
+    __tablename__ = "inventory_replenishment_drafts"
+    id = db.Column(db.Integer, primary_key=True)
+    item_id = db.Column(db.Integer, db.ForeignKey("inventory_items.id"), nullable=False)
+    proposed_quantity = db.Column(Numeric(12, 3), nullable=False)
+    reason = db.Column(db.String(240), nullable=False)
+    usable_quantity_snapshot = db.Column(Numeric(12, 3), nullable=False)
+    unit_snapshot = db.Column(db.String(32), nullable=False)
+    min_snapshot = db.Column(Numeric(12, 3))
+    max_snapshot = db.Column(Numeric(12, 3))
+    orders_checked = db.Column(db.Boolean, nullable=False)
+    order_reference = db.Column(db.String(120))
+    outstanding_quantity = db.Column(Numeric(12, 3))
+    expected_delivery_date = db.Column(db.Date)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    reviewer_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    item = db.relationship(InventoryItem)
+    reviewer = db.relationship("User", foreign_keys=[reviewer_id])

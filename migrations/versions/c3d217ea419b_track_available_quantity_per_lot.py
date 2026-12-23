@@ -15,6 +15,7 @@ depends_on = None
 
 
 def upgrade():
+    op.alter_column("inventory_items", "reorder_level", nullable=True, existing_nullable=False)
     # Legacy accepted receipts stay at zero here: their receipt quantities are
     # already included in aggregate stock and past lot-level issues are unknown.
     op.add_column(
@@ -43,3 +44,4 @@ def downgrade():
     op.create_index("uq_inventory_movement_receipt_id", "inventory_movements", ["receipt_id"], unique=True)
     op.drop_constraint("ck_inventory_receipts_available_nonnegative", "inventory_receipts", type_="check")
     op.drop_column("inventory_receipts", "available_quantity")
+    op.alter_column("inventory_items", "reorder_level", nullable=False, existing_nullable=True)

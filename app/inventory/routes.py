@@ -1,5 +1,5 @@
 """Inventory demo routes and deterministic stock operations."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 from flask import flash, redirect, render_template, request, url_for
@@ -8,7 +8,28 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 from . import inventory_bp
-from .models import InventoryItem, InventoryLocation, InventoryMovement, InventoryReceipt, InventoryStock
+from .models import (InventoryItem, InventoryLocation, InventoryMovement, InventoryReceipt,
+                     InventoryReplenishmentDraft, InventoryStock)
+
+
+def eligible_lot_query(item_id, location_id):
+    """Lots issuable today: approved, positive balance, and not expired."""
+    return (InventoryReceipt.query.filter_by(item_id=item_id, location_id=location_id, status="Accepted")
+            .filter(InventoryReceipt.available_quantity > 0,
+                    InventoryReceipt.expiry_date >= date.today())
+            .order_by(InventoryReceipt.expiry_date, InventoryReceipt.id))
+
+
+def item_available_quantity(item):
+    """Item-wide usable quantity, retaining legacy stock whose lot is unknown."""
+    tracked_lots = InventoryReceipt.query.filter_by(item_id=item.id, status="Accepted").filter(
+        InventoryReceipt.available_quantity > 0
+    ).all()
+    tracked_total = sum((lot.available_quantity for lot in tracked_lots), Decimal("0"))
+    eligible_total = sum((lot.available_quantity for lot in tracked_lots
+                          if lot.expiry_date >= date.today()), Decimal("0"))
+    unknown_lot_quantity = max(Decimal("0"), Decimal(item.quantity) - tracked_total)
+    return unknown_lot_quantity + eligible_total
 
 
 def record_movement(item, location, delta, reason, receipt=None):
@@ -69,15 +90,97 @@ def index():
     issue_location_id = request.args.get("issue_location_id", type=int)
     eligible_lots = []
     if issue_item_id and issue_location_id:
-        eligible_lots = (InventoryReceipt.query.filter_by(item_id=issue_item_id,
-                                                          location_id=issue_location_id,
-                                                          status="Accepted")
-                         .filter(InventoryReceipt.available_quantity > 0,
-                                 InventoryReceipt.expiry_date >= date.today())
-                         .order_by(InventoryReceipt.expiry_date, InventoryReceipt.id).all())
+        eligible_lots = eligible_lot_query(issue_item_id, issue_location_id).all()
     return render_template("inventory/index.html", items=items, locations=locations,
                            movements=movements, receipts=receipts, eligible_lots=eligible_lots,
                            issue_item_id=issue_item_id, issue_location_id=issue_location_id)
+
+
+@inventory_bp.route("/review")
+def stock_review():
+    today = date.today()
+    items = InventoryItem.query.filter_by(is_active=True).order_by(InventoryItem.sku).all()
+    low_stock = []
+    for item in items:
+        available_quantity = item_available_quantity(item)
+        if item.reorder_level is not None and available_quantity <= item.reorder_level:
+            low_stock.append((item, available_quantity))
+
+    expiry_lots = (InventoryReceipt.query.filter_by(status="Accepted")
+                   .filter(InventoryReceipt.available_quantity > 0,
+                           InventoryReceipt.expiry_date <= today + timedelta(days=30))
+                   .join(InventoryItem).filter(InventoryItem.is_active.is_(True))
+                   .order_by(InventoryReceipt.expiry_date, InventoryReceipt.id).all())
+    drafts = InventoryReplenishmentDraft.query.order_by(InventoryReplenishmentDraft.created_at.desc()).limit(20).all()
+    return render_template("inventory/review.html", low_stock=low_stock,
+                           expiry_lots=expiry_lots, drafts=drafts, today=today,
+                           window_end=today + timedelta(days=30))
+
+
+@inventory_bp.route("/review/items/<int:item_id>/replenishment-draft", methods=["GET", "POST"])
+def replenishment_draft(item_id):
+    item = db.session.get(InventoryItem, item_id)
+    if item is None or not item.is_active or item.reorder_level is None:
+        flash("ไม่พบสินค้าที่กำหนด MIN และใช้งานอยู่", "danger")
+        return redirect(url_for("inventory.stock_review"))
+
+    if request.method == "POST":
+        try:
+            proposed_quantity = Decimal(request.form.get("proposed_quantity", "0"))
+            reason = request.form.get("reason", "").strip()
+            orders_checked = request.form.get("orders_checked") == "1"
+            if not proposed_quantity.is_finite() or proposed_quantity <= 0:
+                raise ValueError("จำนวนที่เสนอควรมากกว่าศูนย์")
+            if not reason or len(reason) > 240:
+                raise ValueError("กรุณาระบุเหตุผลสั้น ๆ ไม่เกิน 240 ตัวอักษร")
+
+            order_reference = None
+            outstanding_quantity = None
+            expected_delivery_date = None
+            if orders_checked:
+                outstanding_quantity = Decimal(request.form.get("outstanding_quantity", "0"))
+                if not outstanding_quantity.is_finite() or outstanding_quantity < 0:
+                    raise ValueError("จำนวนค้างส่งต้องเป็นศูนย์หรือมากกว่า")
+                if outstanding_quantity > 0:
+                    order_reference = request.form.get("order_reference", "").strip() or None
+                    delivery_value = request.form.get("expected_delivery_date", "").strip()
+                    expected_delivery_date = date.fromisoformat(delivery_value) if delivery_value else None
+                else:
+                    outstanding_quantity = Decimal("0")
+
+            draft = InventoryReplenishmentDraft(
+                item=item,
+                proposed_quantity=proposed_quantity,
+                reason=reason,
+                usable_quantity_snapshot=item_available_quantity(item),
+                unit_snapshot=item.unit,
+                min_snapshot=item.reorder_level,
+                max_snapshot=item.max_quantity,
+                orders_checked=orders_checked,
+                order_reference=order_reference,
+                outstanding_quantity=outstanding_quantity,
+                expected_delivery_date=expected_delivery_date,
+                reviewer=current_user if current_user.is_authenticated else None,
+            )
+            db.session.add(draft)
+            db.session.commit()
+            flash("บันทึกร่างข้อเสนอเติมสินค้าแล้ว โดยไม่มีการเปลี่ยนยอดคลังหรือส่งคำสั่งซื้อ", "success")
+            return redirect(url_for("inventory.view_replenishment_draft", draft_id=draft.id))
+        except (ValueError, TypeError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+
+    return render_template("inventory/replenishment_draft.html", item=item,
+                           usable_quantity=item_available_quantity(item))
+
+
+@inventory_bp.route("/review/drafts/<int:draft_id>")
+def view_replenishment_draft(draft_id):
+    draft = db.session.get(InventoryReplenishmentDraft, draft_id)
+    if draft is None:
+        flash("ไม่พบร่างข้อเสนอนี้", "danger")
+        return redirect(url_for("inventory.stock_review"))
+    return render_template("inventory/replenishment_draft_detail.html", draft=draft)
 
 
 @inventory_bp.route("/seed", methods=["POST"])
@@ -108,12 +211,15 @@ def add_item():
     sku, name = request.form.get("sku", "").strip(), request.form.get("name", "").strip()
     location = db.session.get(InventoryLocation, request.form.get("location_id", type=int))
     try:
-        threshold = Decimal(request.form.get("reorder_level", "0"))
+        threshold_value = request.form.get("reorder_level", "").strip()
+        threshold = Decimal(threshold_value) if threshold_value else None
         maximum_value = request.form.get("max_quantity", "").strip()
         maximum = Decimal(maximum_value) if maximum_value else None
-        if not sku or not name or not location or not threshold.is_finite() or threshold < 0:
+        if not sku or not name or not location or (threshold is not None and
+                (not threshold.is_finite() or threshold < 0)):
             raise ValueError("กรุณาระบุรหัสสินค้า ชื่อสินค้า สถานที่จัดเก็บ และจุดสั่งซื้อที่ไม่ติดลบ")
-        if maximum is not None and (not maximum.is_finite() or maximum < threshold):
+        if maximum is not None and (not maximum.is_finite() or maximum < 0 or
+                                    (threshold is not None and maximum < threshold)):
             raise ValueError("จำนวนสูงสุดต้องไม่น้อยกว่าจุดสั่งซื้อ")
         if InventoryItem.query.filter_by(sku=sku).first():
             raise ValueError("รหัสสินค้านี้มีอยู่แล้ว")

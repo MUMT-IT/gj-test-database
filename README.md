@@ -30,6 +30,12 @@ cannot be reconstructed; their current balance remains in aggregate stock as
 unknown-lot stock. New receipt approvals add to both aggregate and lot balances.
 Lot issues reduce both balances atomically. Unspecified negative stock
 adjustments reduce tracked lots in expiry order, then unknown-lot stock.
+The read-only Stock Review page is available at `/inventory/review`. Low-stock
+checks compare item-wide MIN with usable item-wide stock; unset MIN values are
+omitted, and expired tracked lots do not count as usable stock.
+Low-stock items can open an internal replenishment draft that snapshots usable
+quantity, unit, MIN/MAX, outstanding-order review state, and proposal details.
+Drafts do not change inventory balances or send orders.
 
 ### Extending with Instructum
 

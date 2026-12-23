@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}ร่างข้อเสนอเติมสินค้า{% endblock %}
+{% block page_content %}
+<section class="section"><div class="container">
+  <div class="level"><div><p class="has-text-grey">ตรวจสอบสต็อก</p><h1 class="title">ร่างข้อเสนอเติมสินค้า</h1><p class="subtitle">{{ item.sku }} · {{ item.name }}</p></div><a class="button is-light" href="{{ url_for('inventory.stock_review') }}">กลับหน้าตรวจสอบสต็อก</a></div>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="notification is-{{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
+  <div class="box"><h2 class="title is-5">ข้อมูลสต็อกปัจจุบัน</h2><div class="columns"><div class="column"><p class="heading">จำนวนใช้ได้</p><p class="title is-4">{{ '%g'|format(usable_quantity) }} {{ item.unit }}</p></div><div class="column"><p class="heading">MIN</p><p class="title is-4">{{ '%g'|format(item.reorder_level) }} {{ item.unit }}</p></div><div class="column"><p class="heading">MAX</p><p class="title is-4">{{ '%g'|format(item.max_quantity) if item.max_quantity is not none else 'ไม่กำหนด' }}{% if item.max_quantity is not none %} {{ item.unit }}{% endif %}</p></div></div></div>
+  <div class="box"><form method="post" action="{{ url_for('inventory.replenishment_draft', item_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label class="label">จำนวนที่เสนอให้เติม ({{ item.unit }})</label><input class="input" type="number" min="0.001" step="any" name="proposed_quantity" required></div>
+    <div class="field"><label class="label">เหตุผล</label><input class="input" name="reason" maxlength="240" required placeholder="เหตุผลประกอบข้อเสนอ"></div>
+    <hr><h2 class="title is-5">คำสั่งซื้อที่ยังค้าง</h2><p class="is-size-7 has-text-grey">หากยังไม่ได้ตรวจสอบ ให้เว้นช่องนี้ไว้ ระบบจะบันทึกว่า “ยังไม่ได้ตรวจสอบ”</p>
+    <div class="field"><label class="checkbox"><input type="checkbox" name="orders_checked" value="1"> ตรวจสอบคำสั่งซื้อแล้ว</label></div>
+    <div class="columns"><div class="column"><div class="field"><label class="label">เลขที่อ้างอิงคำสั่งซื้อ (ถ้ามี)</label><input class="input" name="order_reference"></div></div><div class="column"><div class="field"><label class="label">จำนวนค้างส่ง ({{ item.unit }})</label><input class="input" type="number" min="0" step="any" name="outstanding_quantity" value="0"></div></div><div class="column"><div class="field"><label class="label">วันที่คาดว่าจะได้รับ (ถ้าทราบ)</label><input class="input" type="date" name="expected_delivery_date"></div></div></div>
+    <div class="notification is-light">การบันทึกนี้เป็นร่างภายใน ไม่เปลี่ยนยอดคลัง ไม่ส่งคำสั่งซื้อ และไม่อัปเดต E-office</div><button class="button is-link">บันทึกร่างข้อเสนอ</button>
+  </form></div>
+</div></section>
+{% endblock %}

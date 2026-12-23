@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}ตรวจสอบสต็อก{% endblock %}
+{% block page_content %}
+<section class="section"><div class="container">
+  <div class="level"><div><p class="has-text-grey">ระบบคลังเวชภัณฑ์</p><h1 class="title">ตรวจสอบสต็อก</h1><p class="subtitle">สรุปรายการต่ำกว่าจุดสั่งซื้อและล็อตใกล้หมดอายุ</p></div><a class="button is-light" href="{{ url_for('inventory.index') }}">กลับหน้าคลังสินค้า</a></div>
+
+  <div class="box"><h2 class="title is-4">สินค้าใกล้ถึงจุดสั่งซื้อ</h2><p class="is-size-7 has-text-grey">เปรียบเทียบ MIN ระดับสินค้า กับยอดใช้ได้รวมทุกสถานที่ ยอดล็อตที่รอตรวจหรือหมดอายุจะไม่ถูกรวม</p>
+    {% if low_stock %}<div class="table-container"><table class="table is-fullwidth is-striped"><thead><tr><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th>จำนวนใช้ได้</th><th>หน่วย</th><th>MIN</th><th></th></tr></thead><tbody>{% for item, available in low_stock %}<tr><td>{{ item.sku }}</td><td>{{ item.name }}</td><td><strong>{{ '%g'|format(available) }}</strong></td><td>{{ item.unit }}</td><td>{{ '%g'|format(item.reorder_level) }}</td><td><a class="button is-small is-link is-light" href="{{ url_for('inventory.replenishment_draft', item_id=item.id) }}">ทำร่างเติมสินค้า</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="has-text-grey">ไม่มีสินค้าที่ต่ำกว่าหรือเท่ากับ MIN</p>{% endif %}
+  </div>
+
+  <div class="box"><h2 class="title is-4">ล็อตใกล้หมดอายุและหมดอายุแล้ว</h2><p class="is-size-7 has-text-grey">แสดงล็อตที่มียอดคงเหลือและหมดอายุภายใน 30 วันนับจากวันนี้ ({{ today.isoformat() }}) รวมถึงล็อตที่หมดอายุแล้ว</p>
+    {% if expiry_lots %}<div class="table-container"><table class="table is-fullwidth is-striped"><thead><tr><th>สินค้า</th><th>หมายเลขล็อต</th><th>สถานที่</th><th>คงเหลือ</th><th>วันหมดอายุ</th><th>สถานะ</th></tr></thead><tbody>{% for lot in expiry_lots %}<tr><td>{{ lot.item.sku }} · {{ lot.item.name }}</td><td>{{ lot.lot_number }}</td><td>{{ lot.location.name }}</td><td>{{ '%g'|format(lot.available_quantity) }} {{ lot.item.unit }}</td><td>{{ lot.expiry_date.isoformat() }}</td><td>{% if lot.expiry_date < today %}<span class="tag is-danger">หมดอายุแล้ว</span>{% else %}<span class="tag is-warning is-light">ใกล้หมดอายุ</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="has-text-grey">ไม่มีล็อตคงเหลือที่ใกล้หมดอายุหรือหมดอายุแล้ว</p>{% endif %}
+  </div>
+
+  <div class="box"><h2 class="title is-4">ร่างข้อเสนอเติมสินค้าล่าสุด</h2>{% if drafts %}<div class="table-container"><table class="table is-fullwidth is-striped"><thead><tr><th>วันที่บันทึก</th><th>สินค้า</th><th>จำนวนที่เสนอ</th><th>ผลตรวจสอบคำสั่งซื้อ</th><th>เหตุผล</th><th></th></tr></thead><tbody>{% for draft in drafts %}<tr><td>{{ draft.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ draft.item.sku }} · {{ draft.item.name }}</td><td>{{ '%g'|format(draft.proposed_quantity) }} {{ draft.unit_snapshot }}</td><td>{% if not draft.orders_checked %}ยังไม่ได้ตรวจสอบ{% elif draft.outstanding_quantity == 0 %}ตรวจแล้ว: ไม่มีคำสั่งซื้อค้าง{% else %}ค้าง {{ '%g'|format(draft.outstanding_quantity) }}{% if draft.expected_delivery_date %} · คาดว่าจะถึง {{ draft.expected_delivery_date.isoformat() }}{% else %} · ไม่ทราบวันส่ง{% endif %}{% endif %}</td><td>{{ draft.reason }}</td><td><a class="button is-small is-light" href="{{ url_for('inventory.view_replenishment_draft', draft_id=draft.id) }}">ดูรายละเอียด</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="has-text-grey">ยังไม่มีร่างข้อเสนอ</p>{% endif %}</div>
+</div></section>
+{% endblock %}
