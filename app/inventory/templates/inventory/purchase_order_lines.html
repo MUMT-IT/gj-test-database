@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}ใบสั่งซื้อและใบตรวจรับ{% endblock %}
+{% block page_content %}
+<section class="section"><div class="container"><div class="level"><div><p class="has-text-grey">ระบบคลังเวชภัณฑ์</p><h1 class="title">ใบสั่งซื้อ / ใบตรวจรับ</h1><p class="subtitle">บันทึกรายการ PO เพื่อเปิดบัตรตรวจรับดิจิทัล</p></div><a class="button is-light" href="{{ url_for('inventory.index') }}">กลับหน้าคลังสินค้า</a></div>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="notification is-{{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
+  <div class="box"><h2 class="title is-5">บันทึกใบสั่งซื้อและรายการ</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="columns"><div class="column"><label class="label">เลขที่ใบสั่งซื้อ E-office</label><input class="input" name="eoffice_reference" required></div><div class="column"><label class="label">ผู้ขาย</label><input class="input" name="supplier" required></div></div>
+    <div class="field"><label class="label">ร่างเติมสินค้าที่อนุมัติแล้ว (เลือกได้หลายรายการ)</label>{% if eligible_drafts %}<div class="box is-shadowless has-background-light">{% for draft in eligible_drafts %}<label class="checkbox is-block mb-2"><input type="checkbox" name="draft_ids" value="{{ draft.id }}"> ร่าง #{{ draft.id }} · {{ draft.item.sku }} {{ draft.item.name }} · อนุมัติ {{ '%g'|format(draft.proposed_quantity) }} {{ draft.unit_snapshot }}{% if draft.order_reference %} · อ้างอิงคำสั่งซื้อ {{ draft.order_reference }}{% endif %}</label>{% endfor %}</div><p class="help">เลือกเฉพาะร่างที่จะเชื่อมกับใบสั่งซื้อนี้</p>{% else %}<p class="help">ไม่มีร่างที่อนุมัติและยังไม่เชื่อมกับ PO</p>{% endif %}</div>
+    <div id="manual-line-fields"><p class="help mb-2">หากเลือกอย่างน้อยหนึ่งร่าง ระบบจะสร้างรายการ PO จากสินค้า หน่วย และจำนวนอนุมัติของร่างให้อัตโนมัติ</p><div class="columns"><div class="column"><label class="label">สินค้า</label><div class="select is-fullwidth"><select name="item_id" required>{% for item in items %}<option value="{{ item.id }}">{{ item.sku }} · {{ item.name }}</option>{% endfor %}</select></div></div><div class="column"><label class="label">จำนวนสั่ง</label><input class="input" type="number" min="0.001" step="any" name="ordered_quantity" required></div><div class="column"><label class="label">หน่วย</label><input class="input" name="unit" placeholder="หน่วยตาม PO" required></div><div class="column"><label class="label">กำหนดส่ง (ถ้าทราบ)</label><input class="input" type="date" name="expected_delivery_date"></div></div></div><button class="button is-link">บันทึก PO และเปิดบัตรตรวจรับ</button></form></div>
+  <div class="box"><h2 class="title is-5">รายการ PO ที่บันทึก</h2>{% if lines %}<div class="table-container"><table class="table is-fullwidth is-striped"><thead><tr><th>เลขที่ E-office</th><th>ผู้ขาย</th><th>สินค้า</th><th>สั่ง</th><th>กำหนดส่ง</th><th>ร่างที่เชื่อม</th><th></th></tr></thead><tbody>{% for line in lines %}<tr><td>{% if line.purchase_order %}<a href="{{ url_for('inventory.purchase_order_detail', order_id=line.purchase_order.id) }}">{{ line.eoffice_reference }}</a>{% else %}{{ line.eoffice_reference }}{% endif %}</td><td>{{ line.supplier }}</td><td>{{ line.item.sku }} · {{ line.item.name }}</td><td>{{ '%g'|format(line.ordered_quantity) }} {{ line.unit }}</td><td>{{ line.expected_delivery_date.isoformat() if line.expected_delivery_date else 'ไม่ระบุ' }}</td><td>{% if line.purchase_order %}{% for draft in line.purchase_order.drafts %}<a href="{{ url_for('inventory.view_replenishment_draft', draft_id=draft.id) }}">#{{ draft.id }}</a> · {% endfor %}{% else %}—{% endif %}</td><td><a class="button is-small is-info is-light" href="{{ url_for('inventory.receiving_card', line_id=line.id) }}">เปิดใบตรวจรับ</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="has-text-grey">ยังไม่มีรายการ PO</p>{% endif %}</div>
+</div></section>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const checkboxes = document.querySelectorAll('input[name="draft_ids"]');
+    const manualFields = document.getElementById('manual-line-fields');
+    if (!manualFields || !checkboxes.length) return;
+    const requiredFields = manualFields.querySelectorAll('[required]');
+    function updateLineFields() {
+      const hasSelectedDraft = Array.from(checkboxes).some((checkbox) => checkbox.checked);
+      manualFields.hidden = hasSelectedDraft;
+      requiredFields.forEach((field) => {
+        field.disabled = hasSelectedDraft;
+        field.required = !hasSelectedDraft;
+      });
+    }
+    checkboxes.forEach((checkbox) => checkbox.addEventListener('change', updateLineFields));
+    updateLineFields();
+  });
+</script>
+{% endblock %}

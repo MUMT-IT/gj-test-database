@@ -56,6 +56,7 @@ class InventoryMovement(db.Model):
     item_id = db.Column(db.Integer, db.ForeignKey("inventory_items.id"), nullable=False)
     location_id = db.Column(db.Integer, db.ForeignKey("inventory_locations.id"), nullable=False)
     receipt_id = db.Column(db.Integer, db.ForeignKey("inventory_receipts.id"), nullable=True)
+    purchase_order_line_id = db.Column(db.Integer, db.ForeignKey("inventory_purchase_order_lines.id"))
     delta = db.Column(Numeric(12, 3), nullable=False)
     reason = db.Column(db.String(240), nullable=False)
     lot_number = db.Column(db.String(100))
@@ -64,6 +65,7 @@ class InventoryMovement(db.Model):
     item = db.relationship(InventoryItem)
     location = db.relationship(InventoryLocation)
     receipt = db.relationship("InventoryReceipt", back_populates="movement", uselist=False)
+    purchase_order_line = db.relationship("InventoryPurchaseOrderLine")
 
 
 db.Index(
@@ -80,19 +82,64 @@ class InventoryReceipt(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     item_id = db.Column(db.Integer, db.ForeignKey("inventory_items.id"), nullable=False)
     location_id = db.Column(db.Integer, db.ForeignKey("inventory_locations.id"), nullable=False)
+    purchase_order_line_id = db.Column(db.Integer, db.ForeignKey("inventory_purchase_order_lines.id"))
+    delivery_reference = db.Column(db.String(120))
     lot_number = db.Column(db.String(100), nullable=False)
-    expiry_date = db.Column(db.Date, nullable=False)
+    expiry_date = db.Column(db.Date)
     quantity = db.Column(Numeric(12, 3), nullable=False)
+    unit_cost = db.Column(Numeric(12, 3))
     available_quantity = db.Column(Numeric(12, 3), nullable=False, default=0)
     recorded_at = db.Column(db.DateTime(timezone=True), nullable=False,
                             default=lambda: datetime.now(timezone.utc))
     status = db.Column(db.String(32), nullable=False, default="Pending inspection")
     accepted_at = db.Column(db.DateTime(timezone=True))
     reviewer_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    inspection_notes = db.Column(db.Text)
+    discrepancy_notes = db.Column(db.Text)
+    exception_reason = db.Column(db.String(240))
+    inspection_decided_at = db.Column(db.DateTime(timezone=True))
+    inspector_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     item = db.relationship(InventoryItem)
     location = db.relationship(InventoryLocation)
     reviewer = db.relationship("User", foreign_keys=[reviewer_id])
     movement = db.relationship(InventoryMovement, back_populates="receipt", uselist=False)
+    purchase_order_line = db.relationship("InventoryPurchaseOrderLine", back_populates="receipts")
+    inspector = db.relationship("User", foreign_keys=[inspector_id])
+
+
+class InventoryPurchaseOrder(db.Model):
+    """Purchase order header shared by one or more order lines and drafts."""
+    __tablename__ = "inventory_purchase_orders"
+    id = db.Column(db.Integer, primary_key=True)
+    eoffice_reference = db.Column(db.String(120), nullable=False, unique=True)
+    supplier = db.Column(db.String(160), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    drafts = db.relationship("InventoryReplenishmentDraft", back_populates="purchase_order")
+    lines = db.relationship("InventoryPurchaseOrderLine", back_populates="purchase_order",
+                            cascade="all, delete-orphan")
+
+
+class InventoryPurchaseOrderLine(db.Model):
+    """E-office purchase order line recorded for internal receiving follow-up."""
+    __tablename__ = "inventory_purchase_order_lines"
+    id = db.Column(db.Integer, primary_key=True)
+    eoffice_reference = db.Column(db.String(120), nullable=False, index=True)
+    supplier = db.Column(db.String(160), nullable=False)
+    item_id = db.Column(db.Integer, db.ForeignKey("inventory_items.id"), nullable=False)
+    ordered_quantity = db.Column(Numeric(12, 3), nullable=False)
+    unit = db.Column(db.String(32), nullable=False)
+    expected_delivery_date = db.Column(db.Date)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    purchase_order_id = db.Column(db.Integer, db.ForeignKey("inventory_purchase_orders.id"), index=True)
+    item = db.relationship(InventoryItem)
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    receipts = db.relationship(InventoryReceipt, back_populates="purchase_order_line")
+    purchase_order = db.relationship(InventoryPurchaseOrder, back_populates="lines")
 
 
 class InventoryReplenishmentDraft(db.Model):
@@ -110,8 +157,29 @@ class InventoryReplenishmentDraft(db.Model):
     order_reference = db.Column(db.String(120))
     outstanding_quantity = db.Column(Numeric(12, 3))
     expected_delivery_date = db.Column(db.Date)
+    purchase_order_id = db.Column(db.Integer, db.ForeignKey("inventory_purchase_orders.id"), index=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
                            default=lambda: datetime.now(timezone.utc))
     reviewer_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     item = db.relationship(InventoryItem)
+    reviewer = db.relationship("User", foreign_keys=[reviewer_id])
+    decision = db.relationship("InventoryReplenishmentDecision", back_populates="draft", uselist=False)
+    purchase_order = db.relationship(InventoryPurchaseOrder, back_populates="drafts")
+
+
+class InventoryReplenishmentDecision(db.Model):
+    """One internal procurement follow-up decision per replenishment draft."""
+    __tablename__ = "inventory_replenishment_decisions"
+    id = db.Column(db.Integer, primary_key=True)
+    draft_id = db.Column(db.Integer, db.ForeignKey("inventory_replenishment_drafts.id"), nullable=False, unique=True)
+    outcome = db.Column(db.String(32), nullable=False)
+    reason = db.Column(db.String(240), nullable=False)
+    reviewer_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    decided_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    order_info_updated = db.Column(db.Boolean, nullable=False, default=False)
+    updated_order_reference = db.Column(db.String(120))
+    updated_outstanding_quantity = db.Column(Numeric(12, 3))
+    updated_expected_delivery_date = db.Column(db.Date)
+    draft = db.relationship(InventoryReplenishmentDraft, back_populates="decision")
     reviewer = db.relationship("User", foreign_keys=[reviewer_id])

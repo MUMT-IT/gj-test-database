@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}แก้ไขรายการสั่งซื้อ{% endblock %}
+{% block page_content %}
+<section class="section"><div class="container"><h1 class="title">แก้ไขรายการสั่งซื้อ</h1><p class="subtitle">PO {{ line.eoffice_reference }} · {{ line.supplier }}</p>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="notification is-{{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
+  <div class="box"><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="field"><label class="label">สินค้า</label><div class="select is-fullwidth"><select name="item_id" required>{% for item in items %}<option value="{{ item.id }}" {% if item.id == line.item_id %}selected{% endif %}>{{ item.sku }} · {{ item.name }}</option>{% endfor %}</select></div></div><div class="columns"><div class="column"><label class="label">จำนวนสั่ง</label><input class="input" type="number" min="0.001" step="any" name="ordered_quantity" value="{{ line.ordered_quantity }}" required></div><div class="column"><label class="label">หน่วย</label><input class="input" name="unit" value="{{ line.unit }}" required></div><div class="column"><label class="label">กำหนดส่ง (ถ้าทราบ)</label><input class="input" type="date" name="expected_delivery_date" value="{{ line.expected_delivery_date.isoformat() if line.expected_delivery_date else '' }}"></div></div><button class="button is-link">บันทึกการแก้ไข</button><a class="button is-light" href="{{ url_for('inventory.receiving_card', line_id=line.id) }}">ยกเลิก</a></form></div>
+</div></section>
+{% endblock %}

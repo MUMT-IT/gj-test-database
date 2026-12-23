@@ -36,6 +36,16 @@ omitted, and expired tracked lots do not count as usable stock.
 Low-stock items can open an internal replenishment draft that snapshots usable
 quantity, unit, MIN/MAX, outstanding-order review state, and proposal details.
 Drafts do not change inventory balances or send orders.
+Drafts can be reviewed once with an internal decision (procurement follow-up,
+clarification, or close without ordering). Decisions retain reviewer, time,
+reason, and optional updated order inputs without changing the source draft.
+
+PO lines can be recorded from **ใบสั่งซื้อ / ใบตรวจรับ** on the inventory
+page. Each line opens a receiving card that supports multiple partial
+deliveries. Deliveries remain pending until inspection acceptance posts stock;
+exception outcomes retain their reason and do not post stock. The app does not
+connect to E-office or contain a confirmed lab inspection checklist, so PO
+references and inspection notes are entered manually.
 
 ### Extending with Instructum
 
