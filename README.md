@@ -20,6 +20,10 @@ active status, minimum reorder quantity, optional maximum quantity, and
 fractional quantities to three decimal places. Existing whole-number balances
 are converted without changing their values.
 
+The latest inventory revision links accepted receipts to their stock movement,
+stores lot and expiry details on that movement, and records acceptance time and
+the authenticated reviewer when one is signed in.
+
 ### Extending with Instructum
 
 Inventory behavior stays deterministic in `app/inventory.py`; the web routes

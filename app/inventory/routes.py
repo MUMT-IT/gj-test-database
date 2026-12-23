@@ -1,15 +1,17 @@
 """Inventory demo routes and deterministic stock operations."""
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from flask import flash, redirect, render_template, request, url_for
+from flask_login import current_user
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from . import inventory_bp
 from .models import InventoryItem, InventoryLocation, InventoryMovement, InventoryReceipt, InventoryStock
 
 
-def record_movement(item, location, delta, reason):
+def record_movement(item, location, delta, reason, receipt=None):
     """Apply a stock change only when it preserves the nonnegative invariant."""
     row = InventoryStock.query.filter_by(item_id=item.id, location_id=location.id).with_for_update().first()
     if row is None:
@@ -19,7 +21,12 @@ def record_movement(item, location, delta, reason):
     if row.quantity + delta < 0:
         raise ValueError("จำนวนคงเหลือไม่เพียงพอสำหรับการปรับยอดนี้")
     row.quantity += delta
-    db.session.add(InventoryMovement(item=item, location=location, delta=delta, reason=reason.strip()))
+    movement = InventoryMovement(item=item, location=location, delta=delta, reason=reason.strip())
+    if receipt is not None:
+        movement.receipt = receipt
+        movement.lot_number = receipt.lot_number
+        movement.expiry_date = receipt.expiry_date
+    db.session.add(movement)
 
 
 @inventory_bp.route("/")
@@ -146,4 +153,35 @@ def add_location():
         db.session.add(InventoryLocation(code=code, name=name))
         db.session.commit()
         flash("เพิ่มตำแหน่งจัดเก็บแล้ว", "success")
+    return redirect(url_for("inventory.index"))
+
+
+@inventory_bp.route("/receipts/<int:receipt_id>/accept", methods=["POST"])
+def accept_receipt(receipt_id):
+    try:
+        receipt = InventoryReceipt.query.filter_by(id=receipt_id).with_for_update().first()
+        if receipt is None:
+            flash("ไม่พบรายการรับล็อตนี้", "danger")
+            return redirect(url_for("inventory.index"))
+        if receipt.status != "Pending inspection":
+            flash("ล็อตนี้ได้รับการตรวจรับไปแล้ว ไม่มีการปรับยอดซ้ำ", "info")
+            return redirect(url_for("inventory.index"))
+
+        now = datetime.now(timezone.utc)
+        record_movement(
+            receipt.item,
+            receipt.location,
+            receipt.quantity,
+            f"รับล็อต {receipt.lot_number} หลังตรวจสอบ (หมดอายุ {receipt.expiry_date.isoformat()})",
+            receipt=receipt,
+        )
+        receipt.status = "Accepted"
+        receipt.accepted_at = now
+        if current_user.is_authenticated:
+            receipt.reviewer = current_user
+        db.session.commit()
+        flash("ตรวจรับล็อตแล้ว และเพิ่มจำนวนเข้าคลังเรียบร้อย", "success")
+    except IntegrityError:
+        db.session.rollback()
+        flash("ล็อตนี้ได้รับการตรวจรับแล้ว ไม่มีการปรับยอดซ้ำ", "info")
     return redirect(url_for("inventory.index"))

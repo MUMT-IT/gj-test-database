@@ -55,11 +55,18 @@ class InventoryMovement(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     item_id = db.Column(db.Integer, db.ForeignKey("inventory_items.id"), nullable=False)
     location_id = db.Column(db.Integer, db.ForeignKey("inventory_locations.id"), nullable=False)
+    receipt_id = db.Column(db.Integer, db.ForeignKey("inventory_receipts.id"), nullable=True)
     delta = db.Column(Numeric(12, 3), nullable=False)
     reason = db.Column(db.String(240), nullable=False)
+    lot_number = db.Column(db.String(100))
+    expiry_date = db.Column(db.Date)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     item = db.relationship(InventoryItem)
     location = db.relationship(InventoryLocation)
+    receipt = db.relationship("InventoryReceipt", back_populates="movement", uselist=False)
+
+
+db.Index("uq_inventory_movement_receipt_id", InventoryMovement.receipt_id, unique=True)
 
 
 class InventoryReceipt(db.Model):
@@ -74,5 +81,9 @@ class InventoryReceipt(db.Model):
     recorded_at = db.Column(db.DateTime(timezone=True), nullable=False,
                             default=lambda: datetime.now(timezone.utc))
     status = db.Column(db.String(32), nullable=False, default="Pending inspection")
+    accepted_at = db.Column(db.DateTime(timezone=True))
+    reviewer_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     item = db.relationship(InventoryItem)
     location = db.relationship(InventoryLocation)
+    reviewer = db.relationship("User", foreign_keys=[reviewer_id])
+    movement = db.relationship(InventoryMovement, back_populates="receipt", uselist=False)
